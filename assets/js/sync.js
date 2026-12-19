@@ -66,12 +66,13 @@
     if (pulling || Y.busy || location.protocol === 'file:') return;
     pulling = true;
     try {
-      const r = await fetch('/api/state' + (fresh ? '?fresh=1' : ''), { cache: 'no-store' });
+      // fresh = exact latest via the API; otherwise the cheap copy (may lag up to ~1 min)
+      const r = await fetch(fresh || !Y.on ? '/api/state' : '/media/studio/state.json', { cache: 'no-store' });
       if (!r.ok) return;
       const cs = await r.json();
-      if (!cs.configured || cs.error) return;
+      if (fresh || !Y.on) { if (!cs.configured || cs.error) return; } else cs.needsPass = Y.needsPass;
       const first = !Y.on; Y.on = true; Y.needsPass = !!cs.needsPass;
-      const changed = Y.apply(cs, first && fresh);
+      const changed = Y.apply(cs, first);
       if (changed || first) S.commit({ remote: true }); else LS.syncUI();
     } catch (e) { /* offline or static hosting: stay in this-browser-only mode */ }
     finally { pulling = false; }

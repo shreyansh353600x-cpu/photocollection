@@ -1,8 +1,12 @@
 // Shared helpers for the team cloud (Vercel Blob). Files starting with "_" are not deployed as routes.
-import { get, put, BlobPreconditionFailedError } from '@vercel/blob';
+import { get, put, head, list, del, BlobNotFoundError } from '@vercel/blob';
 import { timingSafeEqual } from 'node:crypto';
 
-export const STATE_PATH = 'studio/state.json';
+// Every save writes a new, never-changing version file (studio/v/000000123.json). Creating a version that already exists
+// fails, so two people saving at the same moment can't overwrite each other — the second one re-reads and merges.
+// studio/state.json is a copy of the newest version for cheap polling (the CDN may serve it up to ~60 s old).
+export const HINT_PATH = 'studio/state.json';
+const VPATH = rev => 'studio/v/' + String(rev).padStart(9, '0') + '.json';
 const ID = /^[a-z0-9]{6,40}$/i;
 const SLOT = /^[a-z0-9._-]{1,80}#[a-z0-9_-]{1,40}$/i;
 const GROUP = /^[a-z0-9._-]{1,80}$/i;
@@ -22,20 +26,54 @@ export const extFor = type => IMG_TYPES[String(type || '').toLowerCase().split('
 export const validId = id => ID.test(String(id || ''));
 
 const empty = () => ({ v: 1, rev: 0, updatedAt: null, slots: {}, extra: {}, images: {} });
-export async function readState(fresh) {
-  const r = await get(STATE_PATH, { access: 'public', useCache: !fresh });
-  if (!r || r.statusCode !== 200 || !r.stream) return { state: empty(), etag: null };
-  const text = await new Response(r.stream).text();
-  let state; try { state = JSON.parse(text); } catch { state = empty(); }
-  return { state: Object.assign(empty(), state), etag: r.blob.etag };
+async function readJSON(pathname) {
+  const r = await get(pathname, { access: 'public' });
+  if (!r || r.statusCode !== 200 || !r.stream) return null;
+  try { return JSON.parse(await new Response(r.stream).text()); } catch { return null; }
 }
-export async function writeState(state, etag) {
-  return put(STATE_PATH, JSON.stringify(state), {
-    access: 'public', contentType: 'application/json', addRandomSuffix: false, cacheControlMaxAge: 60,
-    ...(etag ? { ifMatch: etag } : { allowOverwrite: false })
-  });
+async function exists(pathname) {
+  try { await head(pathname); return true; } catch (e) { if (e instanceof BlobNotFoundError) return false; throw e; }
 }
-export const isConflict = e => e instanceof BlobPreconditionFailedError || /already exists|precondition/i.test(String(e && e.message));
+async function newestByList() {
+  let cursor, max = 0;
+  do {
+    const r = await list({ prefix: 'studio/v/', cursor, limit: 1000 });
+    r.blobs.forEach(b => { const m = b.pathname.match(/(\d{9})\.json$/); if (m) max = Math.max(max, +m[1]); });
+    cursor = r.hasMore ? r.cursor : undefined;
+  } while (cursor);
+  return max;
+}
+// the newest saved state, read consistently (head() checks the store directly, version files never change)
+export async function readLatest() {
+  const hint = await readJSON(HINT_PATH).catch(() => null);
+  let state = Object.assign(empty(), hint || {});
+  let latest = state.rev || 0, probes = 0;
+  while (await exists(VPATH(latest + 1))) {
+    latest++;
+    if (++probes > 6) { latest = Math.max(latest, await newestByList()); break; }
+  }
+  if (latest !== (state.rev || 0)) {
+    const v = await readJSON(VPATH(latest));
+    if (!v) throw new Error('Saved version ' + latest + ' could not be read');
+    state = Object.assign(empty(), v);
+  }
+  return state;
+}
+export async function writeVersion(state) {
+  const path = VPATH(state.rev);
+  try {
+    await put(path, JSON.stringify(state), { access: 'public', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: false, cacheControlMaxAge: 31536000 });
+  } catch (e) {
+    if (await exists(path).catch(() => false)) throw Object.assign(new Error('Someone saved at the same moment'), { conflict: true });
+    throw e;
+  }
+  await put(HINT_PATH, JSON.stringify(state), { access: 'public', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: true, cacheControlMaxAge: 60 })
+    .catch(e => console.warn('hint write failed', e));
+  if (state.rev > 40 && state.rev % 25 === 0) {   // tidy old versions now and then (keep the last 20)
+    const old = []; for (let r = state.rev - 45; r <= state.rev - 21; r++) if (r > 0) old.push(VPATH(r));
+    await del(old).catch(() => { });
+  }
+}
 
 const num = (v, lo, hi) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : lo; };
 function cleanImage(m) {
