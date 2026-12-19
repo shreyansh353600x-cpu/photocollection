@@ -33,7 +33,7 @@
       const st = await reqP(db.transaction('kv').objectStore('kv').get('state'));
       if (st && st.slots) S.state = Object.assign({ slots: {}, extra: {}, v: 1 }, st);
       const recs = await reqP(db.transaction('images').objectStore('images').getAll());
-      recs.forEach(r => S.images.set(r.id, Object.assign({}, r, { url: URL.createObjectURL(r.blob) })));
+      recs.forEach(r => { if (r.blob || r.remote) S.images.set(r.id, Object.assign({}, r, { url: r.blob ? URL.createObjectURL(r.blob) : LS.mediaUrl(r.remote) })); });
     } catch (e) {
       console.warn('IndexedDB unavailable — working in memory only', e);
       S.persistent = false; db = null;
@@ -59,6 +59,29 @@
   S.on = fn => S.listeners.add(fn);
 
   /* ---------- images ---------- */
+  // team-cloud images are served through /media/* on the same site, so crop + export can read their pixels
+  LS.mediaUrl = function (u) {
+    try { const x = new URL(u); if (/\.public\.blob\.vercel-storage\.com$/.test(x.hostname) && /^https?:$/.test(location.protocol)) return '/media' + x.pathname; } catch (e) { }
+    return u;
+  };
+  function putRec(rec) {
+    if (!db) return Promise.resolve();
+    const copy = Object.assign({}, rec); delete copy.url;
+    const t = db.transaction('images', 'readwrite'); t.objectStore('images').put(copy); return done(t).catch(e => console.warn(e));
+  }
+  S.saveRecord = putRec;
+  S.addRemote = function (m) {
+    const rec = { id: m.id, name: m.name, type: m.type, size: m.size, w: m.w, h: m.h, vector: !!m.vector || /svg/.test(m.type || ''), blob: null, remote: m.url, added: Date.now() };
+    if (m.srcId) { rec.srcId = m.srcId; rec.crop = m.crop || null; }
+    rec.url = LS.mediaUrl(m.url);
+    S.images.set(rec.id, rec); putRec(rec);
+    return rec;
+  };
+  S.blobOf = async function (rec) {
+    if (rec.blob) return rec.blob;
+    const r = await fetch(rec.url); if (!r.ok) throw new Error('Could not download ' + rec.name);
+    return r.blob();
+  };
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   function readDims(blob, type) {
     return new Promise(res => {
@@ -112,6 +135,11 @@
     if (db) { try { const t = db.transaction('images', 'readwrite'); t.objectStore('images').delete(id); await done(t); } catch (e) { console.warn(e); } }
     if (rec.srcId) await dropImage(rec.srcId);
   }
+  // drop stored images nothing uses any more (fresh uploads get 2 minutes to be placed)
+  S.gc = async function () {
+    const used = S.usedImageIds(), now = Date.now();
+    for (const [id, r] of Array.from(S.images)) { if (used.has(id) || (r.blob && now - (r.added || 0) < 120000)) continue; await dropImage(id); }
+  };
   S.usedImageIds = function () {
     const used = new Set();
     Object.values(S.state.slots).forEach(s => s.c.forEach(id => { used.add(id); const r = S.images.get(id); if (r && r.srcId) used.add(r.srcId); }));

@@ -211,3 +211,17 @@ body:has(.st-drawer.open) .st-stage { right: min(440px, 100%); }
   .cr-hint { display: none; }
   .cr-foot { padding: 10px; } .cr-foot button { padding: 0 12px; }
 }
+
+/* team save */
+.st-save { font-weight: 600; }
+.st-save svg { width: 15px; height: 15px; }
+.st-save:not(.dirty):not(:disabled) { color: #8fe0b0; border-color: rgba(35, 149, 90, .45); }
+.st-save.dirty { background: #f3e8df; color: #1b1314; border-color: #f3e8df; }
+.st-save.dirty em { font-style: normal; background: var(--st-wine); color: #fff; border-radius: 9px; padding: 0 6px; font-size: 11px; line-height: 18px; }
+.st-save:disabled { opacity: .85; cursor: progress; }
+.st-spin { width: 13px; height: 13px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.md-in { width: 100%; height: 42px; border-radius: 10px; border: 1px solid var(--st-line2); background: #120d0e; color: var(--st-tx); padding: 0 12px; font: inherit; }
+.md-in:focus { outline: 2px solid var(--st-acc); outline-offset: 1px; }
+.md-err { color: #ff9d97; font-size: 13px; margin: 8px 0 0 !important; }
+@media (max-width: 640px) { .st-save span { display: none; } }

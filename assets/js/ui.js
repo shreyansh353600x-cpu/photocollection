@@ -54,7 +54,7 @@
         const n = S.count(sid), st = S.slot(sid);
         const isProduct = info.group.id.indexOf('p.') === 0;
         tools = '<div class="slot-tools">' +
-          (chk ? '<span class="badge ' + chk.level + '" title="' + esc(chk.msgs.join('\n') || 'Matches the spec') + '">' + (chk.level === 'good' ? I.check : '!') + ' ' + chk.dims + (img.srcId ? ' ✂' : '') + '</span>' : '<span></span>') +
+          (chk ? '<span class="badge ' + chk.level + (LS.sync && LS.sync.on && LS.sync.isDirty(sid) ? ' uns' : '') + '" title="' + esc((chk.msgs.join('\n') || 'Matches the spec') + (LS.sync && LS.sync.on && LS.sync.isDirty(sid) ? '\nNot saved for the team yet' : '')) + '">' + (chk.level === 'good' ? I.check : '!') + ' ' + chk.dims + (img.srcId ? ' ✂' : '') + '</span>' : '<span></span>') +
           '<span class="tb">' +
           (n > 1 ? '<button data-act="cand-prev" title="Previous option">' + I.chevL + '</button><span class="cn">' + (st.a + 1) + '/' + n + '</span><button data-act="cand-next" title="Next option">' + I.chevR + '</button>' : '') +
           '<button data-act="upload" title="' + (img ? 'Replace this image' : 'Upload image') + '">' + I.up + '</button>' +

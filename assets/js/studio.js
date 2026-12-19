@@ -79,6 +79,7 @@
     $('#stCount').textContent = s.filled + '/' + s.total;
     $('#stProg').style.width = (s.total ? s.filled / s.total * 100 : 0) + '%';
     $('#stCheck').hidden = !s.check; $('#stCheck').textContent = s.check;
+    if (LS.syncUI) LS.syncUI();
     const ic = S.active('brand#appicon'); const link = document.querySelector('link[rel=icon]'); if (ic && link && link.href !== ic.url) link.href = ic.url;
   }
 
@@ -200,7 +201,7 @@
     const keep = ['logo', 'appicon', 'qr'];
     for (let i = 0; i < rows.length; i++) {
       const { s, img, info } = rows[i];
-      let blob = img.blob, ext = LS.extOf(img);
+      let blob = await S.blobOf(img), ext = LS.extOf(img);
       if (webp && !keep.includes(s.spec) && !['webp', 'svg', 'gif'].includes(ext)) { const w = await toWebp(img); if (w) { blob = w; ext = 'webp'; } }
       const name = info.file + '.' + ext;
       files.push({ name, data: blob });
@@ -221,7 +222,8 @@
     if (!imgs.length) { LS.toast('Nothing to back up yet.'); return; }
     LS.toast('Building backup…');
     const meta = { app: 'luerist-image-studio', version: 1, created: new Date().toISOString(), state: S.state, images: imgs.map(r => ({ id: r.id, name: r.name, type: r.type, file: 'images/' + r.id + '.' + LS.extOf(r), srcId: r.srcId || null, crop: r.crop || null })) };
-    const files = [{ name: 'studio.json', data: JSON.stringify(meta) }].concat(imgs.map(r => ({ name: 'images/' + r.id + '.' + LS.extOf(r), data: r.blob })));
+    const files = [{ name: 'studio.json', data: JSON.stringify(meta) }];
+    for (const r of imgs) files.push({ name: 'images/' + r.id + '.' + LS.extOf(r), data: await S.blobOf(r) });
     download(await LS.zip.build(files), 'luerist-studio-backup-' + today() + '.zip');
   }
   function pickRestore() {
@@ -242,10 +244,17 @@
         await S.addBlob(new Blob([e.data], { type: im.type }), im.name, im.id, im.srcId ? { srcId: im.srcId, crop: im.crop } : null);
       }
       S.loadState(meta.state); S.commit();
-      LS.toast('Backup restored — ' + S.images.size + ' images', 'good');
+      LS.toast('Backup restored — ' + S.images.size + ' images.' + (LS.sync && LS.sync.on ? ' Click <b>Save</b> to share them with the team.' : ''), 'good', 6000);
     } catch (err) { LS.toast(esc(err.message), 'bad'); }
   }
   async function resetAll() {
+    if (LS.sync && LS.sync.on) {
+      const n = LS.sync.count();
+      const ok = await LS.confirm('Reload the team images?', (n ? 'This throws away <b>' + n + ' unsaved change' + (n === 1 ? '' : 's') + '</b> on this device and ' : 'This ') + 'reloads exactly what the team has saved. Nothing saved for the team is deleted.', 'Discard and reload', !!n);
+      if (!ok) return;
+      await S.clearAll(); LS.sync.rev = 0; S.commit(); await LS.sync.pull(true); LS.toast('Showing the team\'s saved images');
+      return;
+    }
     const ok = await LS.confirm('Remove every image?', 'This clears all uploaded images and alternatives from this browser. It cannot be undone — export a backup first if you might need them.', 'Remove everything', true);
     if (!ok) return;
     await S.clearAll(); S.commit(); LS.toast('Studio cleared');
@@ -281,6 +290,7 @@
     S.on(() => LS.render());
     window.addEventListener('hashchange', LS.render);
     LS.render();
+    if (LS.sync) LS.sync.init();
     document.body.classList.add('ready');
     if (!S.persistent) LS.toast('This browser blocks local storage — images will be lost on refresh. Use <b>Backup</b> to keep your work.', 'warn', 10000);
     else if (!S.images.size) LS.toast('<b>Edit mode:</b> click any dashed box or drop images on it. Switch to <b>Preview</b> to see it exactly like the live site.', '', 8000);

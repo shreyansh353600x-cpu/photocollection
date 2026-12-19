@@ -39,7 +39,26 @@ Product slots (per shade):
 6. **All images** lists every slot with its status — filter by Empty / To check / Perfect, and jump straight to any slot.
 7. **Export** downloads a ZIP of the selected images with drop-in file names (optionally converted to WebP, quality 82) and a `manifest.csv`.
 
-Images are stored in this browser only (IndexedDB). Use **Backup** in All images to save everything as a ZIP and **Restore** it on another computer or browser.
+### Crop & zoom
+
+Every image has an **Adjust** (crop) button: drag to move, scroll / pinch / slider to zoom, straighten, rotate 90°, flip, pick the frame ratio from the spec and the fill colour for empty space. Safe zones and a grid are shown on top. The original is kept — the cropped copy is saved at the spec upload size (never upscaled), and **Use original** undoes it.
+
+### Save for the whole team
+
+On the live Vercel site there is a **Save** button. Uploads, crops and changes stay on your device until you press **Save** (or Ctrl/⌘ + S); then everyone who opens the link sees them. The studio refreshes itself every ~45 s and whenever you come back to the tab.
+
+- Saving asks once per device for the **team passcode** (Vercel → project `photocollection` → Settings → Environment Variables → `STUDIO_PASSCODE`; change it there and redeploy).
+- Only the slots you changed are written, so two people working on different images at the same time never overwrite each other.
+- Files over ~4 MB are re-encoded (same pixel size) before upload.
+- Images live in the Vercel Blob store `luerist-photocollection` (connected as `BLOB_READ_WRITE_TOKEN`).
+
+**Backup / Restore** in All images still downloads everything as a ZIP. When the site is opened from disk or another host (no `/api`), the studio keeps images in that browser only.
+
+## Project layout
+
+- `index.html`, `assets/` — the studio (plain HTML/CSS/JS, no build)
+- `api/state.js` · `api/upload.js` · `api/save.js` — Vercel Functions for the team cloud
+- `vercel.json` — `/media/*` serves the Blob images from the same site so crop/export can read them
 
 ## Changing products
 

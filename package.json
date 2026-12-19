@@ -1,0 +1,10 @@
+{
+  "name": "luerist-image-studio",
+  "private": true,
+  "type": "module",
+  "description": "Pick and preview Luerist website images in the exact live-site frames, shared by the whole team.",
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@vercel/blob": "^3.0.0"
+  }
+}

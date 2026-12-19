@@ -461,3 +461,4 @@
 @keyframes mdrIn { from { transform: translateX(-100%); } }
 .mdr-h { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .mdr-panel a { padding: 13px 0; border-bottom: 1px solid var(--line); font: 600 22px 'Cormorant Garamond', serif; }
+.badge.uns::after { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #fff; margin-left: 4px; box-shadow: 0 0 0 2px rgba(255, 255, 255, .35); }
