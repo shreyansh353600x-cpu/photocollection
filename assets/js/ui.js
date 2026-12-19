@@ -23,6 +23,9 @@
     img: sv('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 9"/>', 26),
     insta: sv('<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r=".8" fill="currentColor"/>', 18),
     zoom: sv('<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M11 8v6M8 11h6"/>', 18),
+    crop: sv('<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>'),
+    rotL: sv('<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 3v6h6"/>'), rotR: sv('<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/>'),
+    flip: sv('<path d="M12 3v18"/><path d="M8 7l-5 5 5 5V7zM16 7l5 5-5 5V7z"/>'),
     check: sv('<path d="M5 12l5 5 9-10"/>', 14), star: sv('<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6-5.3-3-5.3 3 1.2-6L3.4 9.3l6-.7z"/>', 14),
     truck: sv('<path d="M3 6h11v10H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/>', 18),
     leaf: sv('<path d="M5 19C5 10 11 5 20 4c0 9-5 15-14 15"/><path d="M5 19l7-7"/>', 18),
@@ -51,10 +54,11 @@
         const n = S.count(sid), st = S.slot(sid);
         const isProduct = info.group.id.indexOf('p.') === 0;
         tools = '<div class="slot-tools">' +
-          (chk ? '<span class="badge ' + chk.level + '" title="' + esc(chk.msgs.join('\n') || 'Matches the spec') + '">' + (chk.level === 'good' ? I.check : '!') + ' ' + chk.dims + '</span>' : '<span></span>') +
+          (chk ? '<span class="badge ' + chk.level + '" title="' + esc(chk.msgs.join('\n') || 'Matches the spec') + '">' + (chk.level === 'good' ? I.check : '!') + ' ' + chk.dims + (img.srcId ? ' ✂' : '') + '</span>' : '<span></span>') +
           '<span class="tb">' +
           (n > 1 ? '<button data-act="cand-prev" title="Previous option">' + I.chevL + '</button><span class="cn">' + (st.a + 1) + '/' + n + '</span><button data-act="cand-next" title="Next option">' + I.chevR + '</button>' : '') +
           '<button data-act="upload" title="' + (img ? 'Replace this image' : 'Upload image') + '">' + I.up + '</button>' +
+          (img && !img.vector ? '<button data-act="adjust" title="Crop, zoom &amp; straighten">' + I.crop + '</button>' : '') +
           (img ? '<button data-act="add" title="Add an alternative option to compare">' + I.plus + '</button>' : '') +
           (img && isProduct ? '<button data-act="all-shades" title="Use this image in the same slot for every shade">' + I.copy + '</button>' : '') +
           (img ? '<button data-act="remove" title="Remove this image">' + I.trash + '</button>' : '') +
@@ -86,7 +90,7 @@
     const t = document.createElement('div'); t.className = 'st-toast ' + (kind || '');
     t.innerHTML = msg; box.appendChild(t);
     while (box.children.length > 3) box.firstChild.remove();
-    t.addEventListener('click', () => t.remove());
+    t.addEventListener('click', e => { const b = e.target.closest('[data-crop]'); if (b) LS.openCropper(b.dataset.crop); t.remove(); });
     setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 300); }, ms || (kind === 'warn' ? 6000 : 2600));
   };
 
@@ -128,7 +132,7 @@
         if (t.mode === 'add') S.assign(t.sid, rec.id, 'add'); else await S.replace(t.sid, rec.id);
         ok++;
         const info = LS.slotInfo(t.sid); const c = LS.check(info.spec, rec);
-        if (c.level !== 'good') warns.push('<b>' + esc(info.label) + '</b> ' + c.dims + ' — ' + esc(c.msgs[0]));
+        if (c.level !== 'good') warns.push('<b>' + esc(info.label) + '</b> ' + c.dims + ' — ' + esc(c.msgs[0]) + (rec.vector ? '' : ' <button class="tl" data-crop="' + t.sid + '">' + I.crop + ' Crop / zoom</button>'));
       } catch (err) { LS.toast(esc(err.message), 'bad'); }
     }
     S.commit({ slots: targets.map(t => t.sid) });
@@ -141,6 +145,7 @@
   const groupOf = el => { const g = el.closest('[data-group]'); return el.dataset.group || (g && g.dataset.group); };
   LS.actions = {
     upload: el => LS.pick(slotOf(el), 'replace'),
+    adjust: el => LS.openCropper(slotOf(el)),
     add: el => LS.pick(slotOf(el), 'add'),
     'cand-prev': el => { S.cycle(slotOf(el), -1); S.commit(); },
     'cand-next': el => { S.cycle(slotOf(el), 1); S.commit(); },

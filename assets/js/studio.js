@@ -108,9 +108,9 @@
           const n = S.count(x.id); const xs = LS.SPECS[x.spec];
           return '<div class="dr-row" data-slot="' + x.id + '"><div class="dr-th' + (img ? '' : ' empty') + '">' + (img ? '<img src="' + img.url + '" alt="">' : I.img) + '</div>' +
             '<div class="dr-tx"><b>' + (g.fixed ? '' : (x.index + 1) + '. ') + esc(x.label) + '</b>' +
-            (img ? '<small class="lv ' + chk.level + '">' + chk.dims + ' · ' + esc(chk.msgs[0] || 'Matches the spec') + '</small>' : '<small class="lv none">Empty · upload ' + xs.rec[0] + ' × ' + xs.rec[1] + '</small>') +
+            (img ? '<small class="lv ' + chk.level + '">' + chk.dims + (img.srcId ? ' ✂' : '') + ' · ' + esc(chk.msgs[0] || 'Matches the spec') + '</small>' : '<small class="lv none">Empty · upload ' + xs.rec[0] + ' × ' + xs.rec[1] + '</small>') +
             (n > 1 ? '<small class="opt">' + n + ' options to choose from</small>' : '') + '</div>' +
-            '<div class="dr-act"><button data-dr="up" title="Upload / replace">' + I.up + '</button><button data-dr="go" title="Show on the page">' + I.chevR + '</button></div></div>';
+            '<div class="dr-act">' + (img && !img.vector ? '<button data-dr="crop" title="Crop &amp; zoom">' + I.crop + '</button>' : '') + '<button data-dr="up" title="Upload / replace">' + I.up + '</button><button data-dr="go" title="Show on the page">' + I.chevR + '</button></div></div>';
         }).join('') +
         '<div class="dr-gf"><button data-dr="bulk" data-gid="' + gid + '">' + I.up + ' Upload multiple into this set</button>' + (g.fixed ? '' : '<span class="qty"><button data-dr="qty-" data-gid="' + gid + '">−</button><b>' + sl.length + '</b><button data-dr="qty+" data-gid="' + gid + '">+</button></span>') + '</div></details>';
     });
@@ -126,6 +126,7 @@
       if (a === 'close') closeDrawer();
       else if (a === 'filter') { drFilter = b.dataset.f; renderDrawer(); }
       else if (a === 'up') LS.pick(sid, 'replace');
+      else if (a === 'crop') LS.openCropper(sid);
       else if (a === 'go') LS.focusSlot(sid);
       else if (a === 'bulk') LS.pick(null, 'bulk', b.dataset.gid);
       else if (a === 'qty-' || a === 'qty+') { const gid = b.dataset.gid; drOpen.add(gid); LS.setGroupCount(gid, LS.groupCount(gid) + (a === 'qty+' ? 1 : -1)); S.commit(); }
@@ -204,7 +205,8 @@
       const name = info.file + '.' + ext;
       files.push({ name, data: blob });
       const chk = LS.check(s.spec, img); const sp = LS.SPECS[s.spec];
-      lines.push([info.group.section, info.group.title, s.label, name, img.w, img.h, chk.level, sp.rec[0] + 'x' + sp.rec[1], chk.msgs.join(' | ')]);
+      const orig = img.srcId && S.images.get(img.srcId);
+      lines.push([info.group.section, info.group.title, s.label, name, img.w, img.h, chk.level, sp.rec[0] + 'x' + sp.rec[1], (orig ? 'cropped from ' + orig.w + 'x' + orig.h + ' ' + orig.name + (chk.msgs.length ? ' | ' : '') : '') + chk.msgs.join(' | ')]);
       bar.style.width = ((i + 1) / rows.length * 80) + '%'; txt.textContent = 'Preparing ' + (i + 1) + ' / ' + rows.length;
     }
     if (csv) files.push({ name: 'manifest.csv', data: lines.map(l => l.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\r\n') });
@@ -215,11 +217,10 @@
 
   /* ---------- backup / restore / reset ---------- */
   async function backup() {
-    const used = new Set(); Object.values(S.state.slots).forEach(s => s.c.forEach(id => used.add(id)));
-    const imgs = Array.from(used).map(id => S.images.get(id)).filter(Boolean);
+    const imgs = Array.from(S.usedImageIds()).map(id => S.images.get(id)).filter(Boolean);
     if (!imgs.length) { LS.toast('Nothing to back up yet.'); return; }
     LS.toast('Building backup…');
-    const meta = { app: 'luerist-image-studio', version: 1, created: new Date().toISOString(), state: S.state, images: imgs.map(r => ({ id: r.id, name: r.name, type: r.type, file: 'images/' + r.id + '.' + LS.extOf(r) })) };
+    const meta = { app: 'luerist-image-studio', version: 1, created: new Date().toISOString(), state: S.state, images: imgs.map(r => ({ id: r.id, name: r.name, type: r.type, file: 'images/' + r.id + '.' + LS.extOf(r), srcId: r.srcId || null, crop: r.crop || null })) };
     const files = [{ name: 'studio.json', data: JSON.stringify(meta) }].concat(imgs.map(r => ({ name: 'images/' + r.id + '.' + LS.extOf(r), data: r.blob })));
     download(await LS.zip.build(files), 'luerist-studio-backup-' + today() + '.zip');
   }
@@ -238,7 +239,7 @@
       await S.clearAll();
       for (const im of meta.images) {
         const e = entries.find(x => x.name === im.file); if (!e) continue;
-        await S.addBlob(new Blob([e.data], { type: im.type }), im.name, im.id);
+        await S.addBlob(new Blob([e.data], { type: im.type }), im.name, im.id, im.srcId ? { srcId: im.srcId, crop: im.crop } : null);
       }
       S.loadState(meta.state); S.commit();
       LS.toast('Backup restored — ' + S.images.size + ' images', 'good');
@@ -272,7 +273,7 @@
     if (window.ResizeObserver) new ResizeObserver(setTb).observe(bar); setTb();
     let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(LS.render, 180); });
     document.addEventListener('keydown', e => {
-      if (e.target.closest('input,textarea,select') || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.target.closest('input,textarea,select') || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('.cr')) return;
       if (e.key === 'p' || e.key === 'P') { LS.ui.mode = LS.ui.mode === 'edit' ? 'preview' : 'edit'; savePrefs(); LS.render(); }
     });
 

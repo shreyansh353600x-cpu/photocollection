@@ -69,12 +69,13 @@
       im.src = url;
     });
   }
-  S.addBlob = async function (blob, name, forcedId) {
+  S.addBlob = async function (blob, name, forcedId, extra) {
     const type = blob.type || guessType(name);
     const d = await readDims(blob, type);
     const vector = /svg/.test(type);
     if (d.bad) { URL.revokeObjectURL(d.url); throw new Error('Cannot read "' + name + '" — use JPG, PNG, WebP or SVG'); }
     const rec = { id: forcedId || uid(), name: name || 'image', type, size: blob.size, w: d.w, h: d.h, vector, blob, added: Date.now() };
+    if (extra && extra.srcId) { rec.srcId = extra.srcId; rec.crop = extra.crop || null; }   // cropped / adjusted copy of another image
     if (db) {
       const t = db.transaction('images', 'readwrite'); t.objectStore('images').put(rec);
       try { await done(t); } catch (e) { URL.revokeObjectURL(d.url); throw new Error(/quota/i.test(e && e.name + e.message) ? 'Browser storage is full — remove some images or export a backup' : e.message); }
@@ -98,13 +99,24 @@
     return (String(img.name).split('.').pop() || 'png').toLowerCase();
   };
 
-  function refCount(id) { let n = 0; Object.values(S.state.slots).forEach(s => s.c.forEach(x => { if (x === id) n++; })); return n; }
+  // an image stays while a slot uses it, or while a cropped copy that a slot uses was made from it
+  function refCount(id) {
+    let n = 0;
+    Object.values(S.state.slots).forEach(s => s.c.forEach(x => { if (x === id) n++; else { const r = S.images.get(x); if (r && r.srcId === id) n++; } }));
+    return n;
+  }
   async function dropImage(id) {
     if (refCount(id) > 0) return;
     const rec = S.images.get(id); if (!rec) return;
     URL.revokeObjectURL(rec.url); S.images.delete(id);
     if (db) { try { const t = db.transaction('images', 'readwrite'); t.objectStore('images').delete(id); await done(t); } catch (e) { console.warn(e); } }
+    if (rec.srcId) await dropImage(rec.srcId);
   }
+  S.usedImageIds = function () {
+    const used = new Set();
+    Object.values(S.state.slots).forEach(s => s.c.forEach(id => { used.add(id); const r = S.images.get(id); if (r && r.srcId) used.add(r.srcId); }));
+    return used;
+  };
 
   /* ---------- slots ---------- */
   S.slot = sid => S.state.slots[sid] || null;
