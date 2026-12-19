@@ -35,13 +35,17 @@
       else if (!r.remote) { r.remote = m.url; S.saveRecord(r); }
     });
     new Set(Object.keys(cs.slots).concat(Object.keys(S.state.slots))).forEach(sid => {
-      if (d.s[sid]) return;                      // your unsaved change wins on this device
       const c = cs.slots[sid], cur = S.state.slots[sid];
+      if (d.s[sid]) {                            // an unsaved change here wins — unless the team saved this slot after it
+        if (c && c.at && Date.parse(c.at) > d.s[sid]) delete d.s[sid]; else return;
+      }
       if (c) {
         const list = (c.c || []).filter(id => S.images.has(id));
         if (!list.length) { if (cur) { delete S.state.slots[sid]; changed = true; } }
         else { const a = Math.min(c.a || 0, list.length - 1); if (!cur || cur.a !== a || cur.c.join() !== list.join()) { S.state.slots[sid] = { c: list, a }; changed = true; } }
-      } else if (cur) { d.s[sid] = Date.now(); changed = true; }   // made before the team cloud existed → unsaved
+      } else if (cur) {                          // only on this device (e.g. uploaded before team saving) → share it
+        d.s[sid] = Math.max(0, ...cur.c.map(id => (S.images.get(id) || {}).added || 0)) || Date.now(); changed = true;
+      }
     });
     const ce = cs.extra || {};
     new Set(Object.keys(ce).concat(Object.keys(S.state.extra))).forEach(gid => {
@@ -71,9 +75,11 @@
       if (!r.ok) return;
       const cs = await r.json();
       if (fresh || !Y.on) { if (!cs.configured || cs.error) return; } else cs.needsPass = Y.needsPass;
+      if (cs.app) { if (Y.app && cs.app !== Y.app) newVersion(); Y.app = Y.app || cs.app; }
       const first = !Y.on; Y.on = true; Y.needsPass = !!cs.needsPass;
       const changed = Y.apply(cs, first);
       if (changed || first) S.commit({ remote: true }); else LS.syncUI();
+      if (first && Y.count()) Y.schedule(400);
     } catch (e) { /* offline or static hosting: stay in this-browser-only mode */ }
     finally { pulling = false; }
   };
@@ -100,8 +106,26 @@
   }
   const meta = r => ({ id: r.id, url: r.remote, name: r.name, type: r.cloudType || r.type, size: r.cloudSize || r.size, w: r.w, h: r.h, vector: !!r.vector, srcId: r.srcId || undefined, crop: r.srcId ? r.crop : undefined });
 
-  Y.save = async function () {
+  /* auto-save: a few seconds after any change, once this device knows the passcode */
+  let timer = 0, asked = false, retryAt = 0;
+  Y.schedule = function (ms) {
+    if (!Y.on) return;
+    clearTimeout(timer);
+    timer = setTimeout(autoSave, ms == null ? 2500 : ms);
+  };
+  async function autoSave() {
+    if (!Y.on || !Y.count()) return;
+    if (Y.busy || document.querySelector('.cr') || document.querySelector('#modal.open')) { Y.schedule(3000); return; }
+    if (Y.needsPass && !getPass()) {
+      if (asked) { LS.syncUI(); return; }
+      asked = true;
+      if (!(await askPass(true))) { LS.syncUI(); return; }
+    }
+    await Y.save(true);
+  }
+  Y.save = async function (auto) {
     if (Y.busy) return;
+    clearTimeout(timer);
     if (!Y.on) { LS.toast('Team saving works on the live site (luerist Vercel link).', 'warn'); return; }
     const d = D(); const sids = Object.keys(d.s), gids = Object.keys(d.g);
     if (!sids.length && !gids.length) { LS.toast('Everything is already saved for the team', 'good'); return; }
@@ -125,20 +149,20 @@
       sids.forEach(sid => { if (d.s[sid] && d.s[sid] <= started) delete d.s[sid]; });
       gids.forEach(g => { if (d.g[g] && d.g[g] <= started) delete d.g[g]; });
       Y.apply(res.state, true);
-      Y.busy = false; S.commit({ remote: true });
-      LS.toast('Saved for everyone — ' + sids.length + ' image slot' + (sids.length === 1 ? '' : 's') + (ups.length ? ', ' + ups.length + ' photo' + (ups.length === 1 ? '' : 's') + ' uploaded' : '') + '.', 'good', 4000);
+      Y.busy = false; retryAt = 0; S.commit({ remote: true });
+      LS.toast((auto ? I.check + ' Shared with the team' : 'Saved for everyone') + ' — ' + sids.length + ' image slot' + (sids.length === 1 ? '' : 's') + (ups.length ? ', ' + ups.length + ' photo' + (ups.length === 1 ? '' : 's') + ' uploaded' : '') + '.', 'good', auto ? 2200 : 4000);
     } catch (e) {
-      if (e.status === 401) { setPass(''); LS.toast('Wrong team passcode — click Save to enter it again.', 'bad', 6000); }
-      else LS.toast('Save failed: ' + esc(e.message) + '. Your changes are still on this device — try again.', 'bad', 7000);
-    } finally { Y.busy = false; Y.progress = ''; LS.syncUI(); }
+      if (e.status === 401) { setPass(''); asked = false; LS.toast('Wrong team passcode — tap Save to enter it again.', 'bad', 6000); }
+      else { retryAt = Date.now() + 20000; LS.toast('Could not share yet: ' + esc(e.message) + '. Your changes are safe on this device — retrying automatically.', 'bad', 6000); }
+    } finally { Y.busy = false; Y.progress = ''; LS.syncUI(); if (Y.count() && !retryAt && getPass()) Y.schedule(1500); }
   };
 
-  function askPass() {
+  function askPass(auto) {
     return new Promise(resolve => {
       const m = document.getElementById('modal');
-      m.innerHTML = '<div class="md-bg" data-p="0"></div><div class="md"><h3>Team passcode</h3><p>Saving puts your images in the shared studio, so everyone who opens the link sees them. Enter the Luerist team passcode once on this device.</p>' +
+      m.innerHTML = '<div class="md-bg" data-p="0"></div><div class="md"><h3>Share with the team?</h3><p>' + (auto ? 'Your upload is only on this device right now. ' : '') + 'Enter the Luerist team passcode once on this device — after that, every upload, crop and change is shared automatically with everyone who opens the link.</p>' +
         '<input class="md-in" type="password" autocomplete="current-password" placeholder="Team passcode" aria-label="Team passcode"><p class="md-err" hidden>That passcode is not right.</p>' +
-        '<div class="md-f"><button data-p="0">Cancel</button><button class="pri" data-p="1">Save for everyone</button></div></div>';
+        '<div class="md-f"><button data-p="0">' + (auto ? 'Not now' : 'Cancel') + '</button><button class="pri" data-p="1">Share with team</button></div></div>';
       m.classList.add('open');
       const inp = m.querySelector('input'), err = m.querySelector('.md-err'); setTimeout(() => inp.focus(), 60);
       const finish = ok => { m.onclick = null; m.classList.remove('open'); m.innerHTML = ''; resolve(ok); };
@@ -160,18 +184,34 @@
     const n = Y.count();
     b.disabled = Y.busy;
     b.classList.toggle('dirty', n > 0 && !Y.busy);
-    b.innerHTML = Y.busy ? '<span class="st-spin"></span>' + esc(Y.progress || 'Saving…')
+    b.innerHTML = Y.busy ? '<span class="st-spin"></span><span>' + esc(Y.progress || 'Saving…') + '</span>'
       : n ? I.up + '<span>Save</span><em>' + n + '</em>' : I.check + '<span>Saved</span>';
-    b.title = n ? n + ' change' + (n === 1 ? '' : 's') + ' only on this device — Save to share with the team'
+    b.title = n ? n + ' change' + (n === 1 ? '' : 's') + ' only on this device — tap Save to share with the team'
       : 'Everyone sees these images' + (Y.updatedAt ? ' · last team save ' + ago(Y.updatedAt) : '');
   };
 
+  function newVersion() {
+    if (Y.notified) return; Y.notified = true;
+    const box = document.getElementById('toasts'); const t = document.createElement('div');
+    t.className = 'st-toast warn'; t.innerHTML = 'A new version of the studio is live. <button class="tl" data-reload>Reload</button>';
+    t.querySelector('[data-reload]').onclick = () => location.reload(); box.appendChild(t);
+  }
+  let lastExact = 0;
+  const exactPull = () => { if (Date.now() - lastExact < 10000) return; lastExact = Date.now(); Y.pull(true); };
   Y.init = function () {
-    const b = document.getElementById('stSave'); if (b) b.addEventListener('click', Y.save);
+    const b = document.getElementById('stSave'); if (b) b.addEventListener('click', () => Y.save(false));
     Y.rev = S.state.cloudRev || 0;
-    Y.pull(true);
-    setInterval(() => { if (document.visibilityState === 'visible' && !document.querySelector('.cr')) Y.pull(false); }, 45000);
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') Y.pull(true); });
+    S.on(info => { if (!info.remote && Y.on && Y.count()) Y.schedule(); });
+    exactPull();
+    // background refresh reads the CDN copy (free), so other devices' saves show up within about a minute
+    setInterval(() => {
+      if (document.visibilityState !== 'visible' || document.querySelector('.cr')) return;
+      Y.pull(false);
+      if (retryAt && Date.now() > retryAt && Y.count() && !Y.busy) { retryAt = 0; autoSave(); }
+    }, 20000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') exactPull(); });
+    window.addEventListener('focus', exactPull);
+    window.addEventListener('online', () => { exactPull(); if (Y.count()) Y.schedule(500); });
     window.addEventListener('beforeunload', e => { if (Y.on && Y.count()) { e.preventDefault(); e.returnValue = ''; } });
     document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); Y.save(); } });
   };

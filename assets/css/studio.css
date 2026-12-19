@@ -224,4 +224,4 @@ body:has(.st-drawer.open) .st-stage { right: min(440px, 100%); }
 .md-in { width: 100%; height: 42px; border-radius: 10px; border: 1px solid var(--st-line2); background: #120d0e; color: var(--st-tx); padding: 0 12px; font: inherit; }
 .md-in:focus { outline: 2px solid var(--st-acc); outline-offset: 1px; }
 .md-err { color: #ff9d97; font-size: 13px; margin: 8px 0 0 !important; }
-@media (max-width: 640px) { .st-save span { display: none; } }
+@media (max-width: 640px) { #stVp { display: none; } .st-media .st-prog { display: none; } }
