@@ -26,6 +26,7 @@
     crop: sv('<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>'),
     rotL: sv('<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 3v6h6"/>'), rotR: sv('<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/>'),
     flip: sv('<path d="M12 3v18"/><path d="M8 7l-5 5 5 5V7zM16 7l5 5-5 5V7z"/>'),
+    final: sv('<path d="M12 2.5l2.6 2 3.2-.3 1 3.1 2.7 1.8-1 3.1 1 3.1-2.7 1.8-1 3.1-3.2-.3-2.6 2-2.6-2-3.2.3-1-3.1-2.7-1.8 1-3.1-1-3.1 2.7-1.8 1-3.1 3.2.3z"/><path d="M8.5 12l2.4 2.4 4.6-4.8"/>'),
     check: sv('<path d="M5 12l5 5 9-10"/>', 14), star: sv('<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6-5.3-3-5.3 3 1.2-6L3.4 9.3l6-.7z"/>', 14),
     truck: sv('<path d="M3 6h11v10H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/>', 18),
     leaf: sv('<path d="M5 19C5 10 11 5 20 4c0 9-5 15-14 15"/><path d="M5 19l7-7"/>', 18),
@@ -49,15 +50,20 @@
     let tools = '';
     if (edit) {
       const chk = img && LS.check(info.spec, img);
-      if (o.mini) tools = chk ? '<i class="dot ' + chk.level + '" title="' + esc(chk.dims + (chk.msgs.length ? ' — ' + chk.msgs.join(' · ') : ' — matches spec')) + '"></i>' : '';
+      if (o.mini) tools = chk ? '<i class="dot ' + chk.level + '" title="' + esc(chk.dims + (chk.msgs.length ? ' — ' + chk.msgs.join(' · ') : ' — matches spec')) + '"></i>' +
+        (LS.finalState(img) === 'pending' ? '<i class="pdot" title="Needs final"></i>' : LS.finalState(img) === 'final' ? '<i class="pdot done" title="Final"></i>' : '') : '';
       else {
         const n = S.count(sid), st = S.slot(sid);
         const isProduct = info.group.id.indexOf('p.') === 0;
-        tools = '<div class="slot-tools">' +
-          (chk ? '<span class="badge ' + chk.level + (LS.sync && LS.sync.on && LS.sync.isDirty(sid) ? ' uns' : '') + '" title="' + esc((chk.msgs.join('\n') || 'Matches the spec') + (LS.sync && LS.sync.on && LS.sync.isDirty(sid) ? '\nNot saved for the team yet' : '')) + '">' + (chk.level === 'good' ? I.check : '!') + ' ' + chk.dims + (img.srcId ? ' ✂' : '') + '</span>' : '<span></span>') +
+        const fs = img ? LS.finalState(img) : 'ok';
+        const finChip = fs === 'pending' ? '<span class="fin pend" data-act="final" title="New image — waiting for ' + esc(LS.FINALIZERS.join(' / ')) + ' to resize &amp; enhance it and mark it final">' + I.final + ' Needs final</span>'
+          : fs === 'final' ? '<span class="fin done" data-act="final" title="' + esc('Final — resized & quality enhanced · ' + img.final.by + (img.final.at ? ' · ' + new Date(img.final.at).toLocaleString() : '')) + '">' + I.final + ' Final · ' + esc(img.final.by) + '</span>' : '';
+        tools = '<div class="slot-tools"><span class="tl-l">' +
+          (chk ? '<span class="badge ' + chk.level + (LS.sync && LS.sync.on && LS.sync.isDirty(sid) ? ' uns' : '') + '" title="' + esc((chk.msgs.join('\n') || 'Matches the spec') + (LS.sync && LS.sync.on && LS.sync.isDirty(sid) ? '\nNot saved for the team yet' : '')) + '">' + (chk.level === 'good' ? I.check : '!') + ' ' + chk.dims + (img.srcId ? ' ✂' : '') + '</span>' : '') + finChip + '</span>' +
           '<span class="tb">' +
           (n > 1 ? '<button data-act="cand-prev" title="Previous option">' + I.chevL + '</button><span class="cn">' + (st.a + 1) + '/' + n + '</span><button data-act="cand-next" title="Next option">' + I.chevR + '</button>' : '') +
           '<button data-act="upload" title="' + (img ? 'Replace this image' : 'Upload image') + '">' + I.up + '</button>' +
+          (fs !== 'ok' ? '<button data-act="final" class="' + (fs === 'final' ? 'is-final' : '') + '" title="' + (fs === 'final' ? 'Final — open to see who marked it, or remove the mark' : 'Mark final (resized + quality enhanced)') + '">' + I.final + '</button>' : '') +
           (img && !img.vector ? '<button data-act="adjust" title="Crop, zoom &amp; straighten">' + I.crop + '</button>' : '') +
           (img ? '<button data-act="add" title="Add an alternative option to compare">' + I.plus + '</button>' : '') +
           (img && isProduct ? '<button data-act="all-shades" title="Use this image in the same slot for every shade">' + I.copy + '</button>' : '') +
@@ -76,10 +82,11 @@
     const g = LS.GROUPS[gid]; const sp = g.spec && LS.SPECS[g.spec];
     const slots = LS.groupSlots(g); const n = slots.length; const filled = slots.filter(s => S.active(s.id)).length;
     const bad = slots.filter(s => { const im = S.active(s.id); return im && LS.check(s.spec, im).level !== 'good'; }).length;
+    const pend = slots.filter(s => LS.finalState(S.active(s.id)) === 'pending').length;
     return '<div class="ebar' + (o.cls ? ' ' + o.cls : '') + '" data-group="' + gid + '">' +
       '<div class="eb-l"><b>' + esc(o.title || g.title) + '</b>' +
       (sp ? '<span>Upload <strong>' + sp.rec[0] + ' × ' + sp.rec[1] + '</strong> · ' + (sp.ratios ? LS.ratioText(sp.ratios[0] * 1000, 1000) : 'any ratio') + ' · ' + sp.fit + ' · ' + esc(sp.display) + '</span><i>' + esc(sp.tip) + '</i>' : '<span>Each asset has its own size — see the cards below</span>') +
-      '</div><div class="eb-r"><span class="eb-fill">' + filled + '/' + n + ' filled' + (bad ? ' · <em>' + bad + ' to check</em>' : '') + '</span>' +
+      '</div><div class="eb-r"><span class="eb-fill">' + filled + '/' + n + ' filled' + (bad ? ' · <em>' + bad + ' to check</em>' : '') + (pend ? ' · <em class="ep">' + pend + ' need final</em>' : '') + '</span>' +
       (g.fixed ? '' : '<span class="qty" title="Number of images in this set"><button data-act="qty-" aria-label="Fewer slots">−</button><b>' + n + '</b><button data-act="qty+" aria-label="More slots"' + (n >= g.max ? ' disabled' : '') + '>+</button></span>') +
       '<button class="eb-btn" data-act="bulk">' + I.up + ' Upload multiple</button></div></div>';
   };
@@ -127,7 +134,7 @@
     let ok = 0; const warns = [];
     for (let i = 0; i < files.length; i++) {
       try {
-        const rec = await S.addBlob(files[i], files[i].name);
+        const rec = await S.addBlob(files[i], files[i].name, null, { nf: true });
         const t = targets[i];
         if (t.mode === 'add') S.assign(t.sid, rec.id, 'add'); else await S.replace(t.sid, rec.id);
         ok++;
@@ -146,6 +153,7 @@
   LS.actions = {
     upload: el => LS.pick(slotOf(el), 'replace'),
     adjust: el => LS.openCropper(slotOf(el)),
+    final: el => LS.openFinal(slotOf(el)),
     add: el => LS.pick(slotOf(el), 'add'),
     'cand-prev': el => { S.cycle(slotOf(el), -1); S.commit(); },
     'cand-next': el => { S.cycle(slotOf(el), 1); S.commit(); },

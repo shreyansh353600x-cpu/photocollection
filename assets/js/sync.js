@@ -16,7 +16,7 @@
   const markGroup = gid => { if (gid) D().g[gid] = Date.now(); };
   Y.count = () => { const d = D(); return Object.keys(d.s).length + Object.keys(d.g).length; };
   Y.isDirty = sid => !!(S.state.dirty && S.state.dirty.s[sid]);
-  ['assign', 'replace', 'removeActive', 'cycle', 'setActive'].forEach(fn => {
+  ['assign', 'replace', 'removeActive', 'cycle', 'setActive', 'touch'].forEach(fn => {
     const orig = S[fn]; S[fn] = function (sid) { markSlot(sid); return orig.apply(this, arguments); };
   });
   const origCount = LS.setGroupCount;
@@ -32,7 +32,13 @@
     Object.values(cs.images || {}).forEach(m => {
       const r = S.images.get(m.id);
       if (!r) S.addRemote(m);
-      else if (!r.remote) { r.remote = m.url; S.saveRecord(r); }
+      else {
+        let dirty = false;
+        if (!r.remote) { r.remote = m.url; dirty = true; }
+        if (m.nf && !r.nf) { r.nf = true; dirty = true; }
+        if ((m.fv || 0) > (r.fv || 0)) { r.final = m.final && m.final.by ? m.final : null; r.fv = m.fv; dirty = changed = true; }   // someone marked / unmarked final
+        if (dirty) S.saveRecord(r);
+      }
     });
     new Set(Object.keys(cs.slots).concat(Object.keys(S.state.slots))).forEach(sid => {
       const c = cs.slots[sid], cur = S.state.slots[sid];
@@ -104,7 +110,7 @@
     if (!r.ok) throw Object.assign(new Error(j.error || ('Upload failed (' + r.status + ')')), { status: r.status });
     rec.remote = j.url; rec.cloudType = type; rec.cloudSize = blob.size; S.saveRecord(rec);
   }
-  const meta = r => ({ id: r.id, url: r.remote, name: r.name, type: r.cloudType || r.type, size: r.cloudSize || r.size, w: r.w, h: r.h, vector: !!r.vector, srcId: r.srcId || undefined, crop: r.srcId ? r.crop : undefined });
+  const meta = r => ({ id: r.id, url: r.remote, name: r.name, type: r.cloudType || r.type, size: r.cloudSize || r.size, w: r.w, h: r.h, vector: !!r.vector, srcId: r.srcId || undefined, crop: r.srcId ? r.crop : undefined, nf: !!r.nf, final: r.final || null, fv: r.fv || 0 });
 
   /* auto-save: a few seconds after any change, once this device knows the passcode */
   let timer = 0, asked = false, retryAt = 0;

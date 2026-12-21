@@ -70,9 +70,28 @@
     const t = db.transaction('images', 'readwrite'); t.objectStore('images').put(copy); return done(t).catch(e => console.warn(e));
   }
   S.saveRecord = putRec;
+
+  /* ---------- "final" review: new images wait until Arnav / Adarsh confirm resize + quality enhance ---------- */
+  // nf = new image that needs a final check; final = { by, at } once done; fv = when the final mark last changed
+  function copyFinal(rec, m) {
+    if (m.nf) rec.nf = true;
+    if (m.final && m.final.by) rec.final = { by: String(m.final.by), at: m.final.at };
+    if (m.fv) rec.fv = m.fv;
+  }
+  LS.finalState = img => !img || !img.nf ? 'ok' : img.final ? 'final' : 'pending';
+  S.touch = function () { };   // marks a slot as changed (the team sync listens to this)
+  S.setFinal = function (imageId, by) {
+    const rec = S.images.get(imageId); if (!rec) return;
+    rec.nf = true;
+    rec.final = by ? { by, at: new Date().toISOString() } : null;
+    rec.fv = Date.now();
+    putRec(rec);
+    Object.keys(S.state.slots).forEach(sid => { if (S.state.slots[sid].c.includes(imageId)) S.touch(sid); });
+  };
   S.addRemote = function (m) {
     const rec = { id: m.id, name: m.name, type: m.type, size: m.size, w: m.w, h: m.h, vector: !!m.vector || /svg/.test(m.type || ''), blob: null, remote: m.url, added: Date.now() };
     if (m.srcId) { rec.srcId = m.srcId; rec.crop = m.crop || null; }
+    copyFinal(rec, m);
     rec.url = LS.mediaUrl(m.url);
     S.images.set(rec.id, rec); putRec(rec);
     return rec;
@@ -99,6 +118,7 @@
     if (d.bad) { URL.revokeObjectURL(d.url); throw new Error('Cannot read "' + name + '" — use JPG, PNG, WebP or SVG'); }
     const rec = { id: forcedId || uid(), name: name || 'image', type, size: blob.size, w: d.w, h: d.h, vector, blob, added: Date.now() };
     if (extra && extra.srcId) { rec.srcId = extra.srcId; rec.crop = extra.crop || null; }   // cropped / adjusted copy of another image
+    if (extra) copyFinal(rec, extra);
     if (db) {
       const t = db.transaction('images', 'readwrite'); t.objectStore('images').put(rec);
       try { await done(t); } catch (e) { URL.revokeObjectURL(d.url); throw new Error(/quota/i.test(e && e.name + e.message) ? 'Browser storage is full — remove some images or export a backup' : e.message); }

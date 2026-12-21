@@ -43,6 +43,10 @@ Product slots (per shade):
 
 Every image has an **Adjust** (crop) button: drag to move, scroll / pinch / slider to zoom, straighten, rotate 90°, flip, pick the frame ratio from the spec and the fill colour for empty space. Safe zones and a grid are shown on top. The original is kept — the cropped copy is saved at the spec upload size (never upscaled), and **Use original** undoes it.
 
+### Final check for new images (Arnav / Adarsh)
+
+Images that were already in the studio are fine as they are. Every **new** upload or crop gets a purple **Needs final** tag. Arnav or Adarsh resize + enhance it, then tap **Mark final** (the badge, the ✓ button on the image, or the row in All images → *Needs final*), tick *Resized to the exact size* and *Quality enhanced*, and pick their name. Everyone then sees **Final · Arnav**. Replacing or re-cropping an image makes it *Needs final* again. Export can skip images that aren't final yet, and `manifest.csv` lists who marked each one and when. Names are in `LS.FINALIZERS` (`assets/js/config.js`).
+
 ### Save for the whole team
 
 On the live Vercel site there is a **Save** button. Uploads, crops and changes stay on your device until you press **Save** (or Ctrl/⌘ + S); then everyone who opens the link sees them. The studio refreshes itself every ~45 s and whenever you come back to the tab.

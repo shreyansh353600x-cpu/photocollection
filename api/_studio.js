@@ -81,7 +81,9 @@ function cleanImage(m) {
   let url; try { url = new URL(String(m.url)); } catch { return null; }
   if (url.protocol !== 'https:' || !/\.blob\.vercel-storage\.com$/.test(url.hostname)) return null;
   const out = { id: m.id, url: url.href, name: String(m.name || 'image').slice(0, 200), type: extFor(m.type) ? String(m.type) : 'image/jpeg',
-    size: num(m.size, 0, 50e6), w: num(m.w, 0, 30000), h: num(m.h, 0, 30000), vector: !!m.vector };
+    size: num(m.size, 0, 50e6), w: num(m.w, 0, 30000), h: num(m.h, 0, 30000), vector: !!m.vector,
+    nf: !!m.nf, fv: num(m.fv, 0, 9e12), final: null };
+  if (m.final && m.final.by) out.final = { by: String(m.final.by).slice(0, 40), at: String(m.final.at || '').slice(0, 30) };
   if (m.srcId && validId(m.srcId)) {
     out.srcId = m.srcId;
     const crop = JSON.stringify(m.crop || null);
@@ -102,7 +104,14 @@ export function cleanPatch(body) {
   return { slots, extra, images };
 }
 export function merge(state, patch, at) {
-  Object.assign(state.images, patch.images);
+  Object.entries(patch.images).forEach(([id, m]) => {
+    const old = state.images[id];
+    if (old) {
+      if ((old.fv || 0) > (m.fv || 0)) { m.final = old.final || null; m.fv = old.fv; }   // a newer final mark already saved wins
+      m.nf = m.nf || !!old.nf;
+    }
+    state.images[id] = m;
+  });
   Object.entries(patch.slots).forEach(([sid, s]) => {
     const c = s.c.filter(id => state.images[id]);
     state.slots[sid] = { c, a: Math.min(s.a, Math.max(0, c.length - 1)), at };   // empty list = removed (kept so every device clears it)

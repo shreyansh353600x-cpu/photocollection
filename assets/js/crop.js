@@ -179,7 +179,7 @@
         const blob = await new Promise(res => c.toBlob(res, png ? 'image/png' : 'image/jpeg', 0.95));
         if (!blob) throw new Error('This browser could not save the crop');
         const base = String(src.name).replace(/\.[a-z0-9]+$/i, '');
-        const rec = await S.addBlob(blob, base + '-' + o.OW + 'x' + o.OH + (png ? '.png' : '.jpg'), null, { srcId: src.id, crop: JSON.parse(JSON.stringify(p)) });
+        const rec = await S.addBlob(blob, base + '-' + o.OW + 'x' + o.OH + (png ? '.png' : '.jpg'), null, { srcId: src.id, crop: JSON.parse(JSON.stringify(p)), nf: true });
         await S.replace(sid, rec.id); S.commit(); close();
         LS.toast('Crop saved — ' + o.OW + ' × ' + o.OH + '. The original is kept, re-open Adjust to change it.', 'good', 4200);
       } catch (err) { btn.disabled = false; btn.textContent = 'Apply'; LS.toast(esc(err.message), 'bad'); }

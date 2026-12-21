@@ -44,6 +44,9 @@ window.LS = window.LS || {};
       display: '96px settings · 224px success screen', tip: 'PNG or SVG only, full contrast, quiet zone intact. Never JPG / WebP — it may fail to scan.' }
   };
 
+  // people who confirm new images are final (resized + quality enhanced)
+  LS.FINALIZERS = ['Arnav', 'Adarsh'];
+
   LS.BRAND = {
     site: 'luerist.in', insta: '@theluerist', email: 'contact@luerist.in',
     about: 'Luerist is a college-startup brand crafting premium, affordable beauty and accessories — designed by students, for a generation that wants makeup to feel personal, expressive and effortless.',

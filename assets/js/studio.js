@@ -62,9 +62,12 @@
 
   /* ---------- toolbar state ---------- */
   function stats() {
-    const slots = LS.allVisibleSlots(); let filled = 0, good = 0, check = 0;
-    slots.forEach(s => { const im = S.active(s.id); if (!im) return; filled++; LS.check(s.spec, im).level === 'good' ? good++ : check++; });
-    return { total: slots.length, filled, good, check, empty: slots.length - filled, slots };
+    const slots = LS.allVisibleSlots(); let filled = 0, good = 0, check = 0, pend = 0, fin = 0;
+    slots.forEach(s => {
+      const im = S.active(s.id); if (!im) return; filled++; LS.check(s.spec, im).level === 'good' ? good++ : check++;
+      const f = LS.finalState(im); if (f === 'pending') pend++; else if (f === 'final') fin++;
+    });
+    return { total: slots.length, filled, good, check, pend, fin, empty: slots.length - filled, slots };
   }
   function syncChrome(r) {
     stage.className = 'st-stage vp-' + LS.ui.vp;
@@ -79,6 +82,7 @@
     $('#stCount').textContent = s.filled + '/' + s.total;
     $('#stProg').style.width = (s.total ? s.filled / s.total * 100 : 0) + '%';
     $('#stCheck').hidden = !s.check; $('#stCheck').textContent = s.check;
+    $('#stPend').hidden = !s.pend; $('#stPend').textContent = s.pend; $('#stPend').title = s.pend + ' new image' + (s.pend === 1 ? '' : 's') + ' waiting for ' + LS.FINALIZERS.join(' / ') + ' to mark final';
     if (LS.syncUI) LS.syncUI();
     const ic = S.active('brand#appicon'); const link = document.querySelector('link[rel=icon]'); if (ic && link && link.href !== ic.url) link.href = ic.url;
   }
@@ -89,12 +93,15 @@
   function renderDrawer() {
     const s = stats();
     const list = drawer.querySelector('.dr-list'); const keepScroll = list ? list.scrollTop : 0;
-    const counts = { all: s.total, empty: s.empty, check: s.check, done: s.good };
-    const labels = { all: 'All', empty: 'Empty', check: 'To check', done: 'Perfect' };
-    const pass = st => drFilter === 'all' || (drFilter === 'empty' && !st.img) || (drFilter === 'check' && st.img && st.chk.level !== 'good') || (drFilter === 'done' && st.img && st.chk.level === 'good');
-    let html = '<div class="dr-head"><div><h3>All image slots</h3><p>' + s.filled + ' of ' + s.total + ' filled · ' + s.good + ' perfect · ' + s.check + ' to check</p></div><button class="dr-x" data-dr="close" aria-label="Close">' + I.close + '</button></div>' +
+    const counts = { all: s.total, pend: s.pend, fin: s.fin, empty: s.empty, check: s.check, done: s.good };
+    const labels = { all: 'All', pend: 'Needs final', fin: 'Final', empty: 'Empty', check: 'To check', done: 'Perfect' };
+    const pass = st => drFilter === 'all' || (drFilter === 'empty' && !st.img) || (drFilter === 'check' && st.img && st.chk.level !== 'good') || (drFilter === 'done' && st.img && st.chk.level === 'good') ||
+      (drFilter === 'pend' && LS.finalState(st.img) === 'pending') || (drFilter === 'fin' && LS.finalState(st.img) === 'final');
+    let html = '<div class="dr-head"><div><h3>All image slots</h3><p>' + s.filled + ' of ' + s.total + ' filled · ' + s.good + ' perfect · ' + s.check + ' to check' + (s.pend ? ' · <b class="dr-pn">' + s.pend + ' need final</b>' : '') + '</p></div><button class="dr-x" data-dr="close" aria-label="Close">' + I.close + '</button></div>' +
       '<div class="dr-prog"><i style="width:' + (s.total ? s.filled / s.total * 100 : 0) + '%"></i></div>' +
-      '<div class="dr-filter">' + Object.keys(labels).map(f => '<button data-dr="filter" data-f="' + f + '" class="' + (drFilter === f ? 'on' : '') + '">' + labels[f] + ' <span>' + counts[f] + '</span></button>').join('') + '</div><div class="dr-list">';
+      '<div class="dr-filter">' + Object.keys(labels).filter(f => f === drFilter || (f !== 'fin' && f !== 'pend') || counts[f]).map(f => '<button data-dr="filter" data-f="' + f + '" class="' + (drFilter === f ? 'on ' : '') + (f === 'pend' ? 'fp' : '') + '">' + labels[f] + ' <span>' + counts[f] + '</span></button>').join('') + '</div>' +
+      (drFilter === 'pend' ? '<p class="dr-tip">New uploads and crops wait here until ' + esc(LS.FINALIZERS.join(' or ')) + ' resizes + enhances them and taps <b>Mark final</b>. Images that were already in the studio are fine as they are.</p>' : '') +
+      (drFilter === 'pend' && !s.pend ? '<p class="dr-empty">' + I.final + ' Nothing waiting — every new image is final.</p>' : '') + '<div class="dr-list">';
     let section = null;
     LS.GROUP_ORDER.forEach(gid => {
       const g = LS.GROUPS[gid]; const sl = LS.groupSlots(g);
@@ -110,8 +117,9 @@
           return '<div class="dr-row" data-slot="' + x.id + '"><div class="dr-th' + (img ? '' : ' empty') + '">' + (img ? '<img src="' + img.url + '" alt="">' : I.img) + '</div>' +
             '<div class="dr-tx"><b>' + (g.fixed ? '' : (x.index + 1) + '. ') + esc(x.label) + '</b>' +
             (img ? '<small class="lv ' + chk.level + '">' + chk.dims + (img.srcId ? ' ✂' : '') + ' · ' + esc(chk.msgs[0] || 'Matches the spec') + '</small>' : '<small class="lv none">Empty · upload ' + xs.rec[0] + ' × ' + xs.rec[1] + '</small>') +
-            (n > 1 ? '<small class="opt">' + n + ' options to choose from</small>' : '') + '</div>' +
-            '<div class="dr-act">' + (img && !img.vector ? '<button data-dr="crop" title="Crop &amp; zoom">' + I.crop + '</button>' : '') + '<button data-dr="up" title="Upload / replace">' + I.up + '</button><button data-dr="go" title="Show on the page">' + I.chevR + '</button></div></div>';
+            (n > 1 ? '<small class="opt">' + n + ' options to choose from</small>' : '') +
+            (LS.finalState(img) === 'pending' ? '<small class="fs pend">' + I.final + ' Needs final</small>' : LS.finalState(img) === 'final' ? '<small class="fs done">' + I.final + ' Final · ' + esc(img.final.by) + '</small>' : '') + '</div>' +
+            '<div class="dr-act">' + (LS.finalState(img) !== 'ok' ? '<button data-dr="final" class="' + (LS.finalState(img) === 'final' ? 'is-final' : 'needs') + '" title="' + (LS.finalState(img) === 'final' ? 'Final — details' : 'Mark final') + '">' + I.final + '</button>' : '') + (img && !img.vector ? '<button data-dr="crop" title="Crop &amp; zoom">' + I.crop + '</button>' : '') + '<button data-dr="up" title="Upload / replace">' + I.up + '</button><button data-dr="go" title="Show on the page">' + I.chevR + '</button></div></div>';
         }).join('') +
         '<div class="dr-gf"><button data-dr="bulk" data-gid="' + gid + '">' + I.up + ' Upload multiple into this set</button>' + (g.fixed ? '' : '<span class="qty"><button data-dr="qty-" data-gid="' + gid + '">−</button><b>' + sl.length + '</b><button data-dr="qty+" data-gid="' + gid + '">+</button></span>') + '</div></details>';
     });
@@ -128,6 +136,7 @@
       else if (a === 'filter') { drFilter = b.dataset.f; renderDrawer(); }
       else if (a === 'up') LS.pick(sid, 'replace');
       else if (a === 'crop') LS.openCropper(sid);
+      else if (a === 'final') LS.openFinal(sid);
       else if (a === 'go') LS.focusSlot(sid);
       else if (a === 'bulk') LS.pick(null, 'bulk', b.dataset.gid);
       else if (a === 'qty-' || a === 'qty+') { const gid = b.dataset.gid; drOpen.add(gid); LS.setGroupCount(gid, LS.groupCount(gid) + (a === 'qty+' ? 1 : -1)); S.commit(); }
@@ -162,13 +171,15 @@
   const today = () => new Date().toISOString().slice(0, 10);
 
   /* ---------- export final images ---------- */
-  function exportRows() { return LS.allVisibleSlots().map(s => ({ s, img: S.active(s.id), info: LS.slotInfo(s.id) })).filter(x => x.img); }
+  function exportRows(readyOnly) { return LS.allVisibleSlots().map(s => ({ s, img: S.active(s.id), info: LS.slotInfo(s.id) })).filter(x => x.img && (!readyOnly || LS.finalState(x.img) !== 'pending')); }
   function openExport() {
     const rows = exportRows(); const st = stats();
     if (!rows.length) { LS.toast('Nothing to export yet — upload some images first.'); return; }
     const low = rows.filter(r => LS.check(r.s.spec, r.img).level !== 'good').length;
+    const pend = rows.filter(r => LS.finalState(r.img) === 'pending').length;
     showModal('<h3>Export final images</h3><p>' + rows.length + ' of ' + st.total + ' slots have an image. The <b>selected option</b> of each slot is exported, named for drop-in use, e.g.<br><code>products/lip-gloss/lip-gloss-milky-pink-01-main-product-image.webp</code></p>' +
       (low ? '<p class="md-warn">' + low + ' image' + (low > 1 ? 's are' : ' is') + ' below the spec or a different ratio — check "To check" in All images.</p>' : '') +
+      (pend ? '<label class="md-ck"><input type="checkbox" id="exReady" checked> Skip the ' + pend + ' new image' + (pend > 1 ? 's' : '') + ' not marked final yet (export only final + already-approved images)</label>' : '') +
       '<label class="md-ck"><input type="checkbox" id="exWebp" checked> Convert photos to WebP (quality 82) — logo, app icon and QR stay PNG / SVG</label>' +
       '<label class="md-ck"><input type="checkbox" id="exCsv" checked> Include manifest.csv (slot, file, size, status)</label>' +
       '<div class="md-prog" hidden><i></i><span></span></div>' +
@@ -177,7 +188,8 @@
       const b = e.target.closest('[data-x],[data-md]'); if (!b) return;
       if (b.dataset.md || b.dataset.x === 'cancel') { modal.onclick = null; hideModal(); return; }
       b.disabled = true;
-      try { await doExport(rows, $('#exWebp').checked, $('#exCsv').checked); modal.onclick = null; hideModal(); LS.toast('Export ready — check your downloads', 'good'); }
+      const ready = $('#exReady') && $('#exReady').checked;
+      try { await doExport(ready ? exportRows(true) : rows, $('#exWebp').checked, $('#exCsv').checked); modal.onclick = null; hideModal(); LS.toast('Export ready — check your downloads', 'good'); }
       catch (err) { console.error(err); LS.toast('Export failed: ' + esc(err.message), 'bad'); b.disabled = false; }
     };
   }
@@ -197,7 +209,7 @@
   async function doExport(rows, webp, csv) {
     const prog = modal.querySelector('.md-prog'); prog.hidden = false;
     const bar = prog.querySelector('i'), txt = prog.querySelector('span');
-    const files = []; const lines = [['section', 'set', 'slot', 'file', 'width', 'height', 'status', 'upload_size', 'notes']];
+    const files = []; const lines = [['section', 'set', 'slot', 'file', 'width', 'height', 'status', 'upload_size', 'final', 'final_by', 'final_at', 'notes']];
     const keep = ['logo', 'appicon', 'qr'];
     for (let i = 0; i < rows.length; i++) {
       const { s, img, info } = rows[i];
@@ -207,7 +219,9 @@
       files.push({ name, data: blob });
       const chk = LS.check(s.spec, img); const sp = LS.SPECS[s.spec];
       const orig = img.srcId && S.images.get(img.srcId);
-      lines.push([info.group.section, info.group.title, s.label, name, img.w, img.h, chk.level, sp.rec[0] + 'x' + sp.rec[1], (orig ? 'cropped from ' + orig.w + 'x' + orig.h + ' ' + orig.name + (chk.msgs.length ? ' | ' : '') : '') + chk.msgs.join(' | ')]);
+      const fs = LS.finalState(img);
+      lines.push([info.group.section, info.group.title, s.label, name, img.w, img.h, chk.level, sp.rec[0] + 'x' + sp.rec[1],
+        fs === 'final' ? 'final' : fs === 'pending' ? 'needs final' : 'approved earlier', fs === 'final' ? img.final.by : '', fs === 'final' ? (img.final.at || '') : '', (orig ? 'cropped from ' + orig.w + 'x' + orig.h + ' ' + orig.name + (chk.msgs.length ? ' | ' : '') : '') + chk.msgs.join(' | ')]);
       bar.style.width = ((i + 1) / rows.length * 80) + '%'; txt.textContent = 'Preparing ' + (i + 1) + ' / ' + rows.length;
     }
     if (csv) files.push({ name: 'manifest.csv', data: lines.map(l => l.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\r\n') });
@@ -221,7 +235,7 @@
     const imgs = Array.from(S.usedImageIds()).map(id => S.images.get(id)).filter(Boolean);
     if (!imgs.length) { LS.toast('Nothing to back up yet.'); return; }
     LS.toast('Building backup…');
-    const meta = { app: 'luerist-image-studio', version: 1, created: new Date().toISOString(), state: S.state, images: imgs.map(r => ({ id: r.id, name: r.name, type: r.type, file: 'images/' + r.id + '.' + LS.extOf(r), srcId: r.srcId || null, crop: r.crop || null })) };
+    const meta = { app: 'luerist-image-studio', version: 1, created: new Date().toISOString(), state: S.state, images: imgs.map(r => ({ id: r.id, name: r.name, type: r.type, file: 'images/' + r.id + '.' + LS.extOf(r), srcId: r.srcId || null, crop: r.crop || null, nf: !!r.nf, final: r.final || null, fv: r.fv || 0 })) };
     const files = [{ name: 'studio.json', data: JSON.stringify(meta) }];
     for (const r of imgs) files.push({ name: 'images/' + r.id + '.' + LS.extOf(r), data: await S.blobOf(r) });
     download(await LS.zip.build(files), 'luerist-studio-backup-' + today() + '.zip');
@@ -241,7 +255,7 @@
       await S.clearAll();
       for (const im of meta.images) {
         const e = entries.find(x => x.name === im.file); if (!e) continue;
-        await S.addBlob(new Blob([e.data], { type: im.type }), im.name, im.id, im.srcId ? { srcId: im.srcId, crop: im.crop } : null);
+        await S.addBlob(new Blob([e.data], { type: im.type }), im.name, im.id, { srcId: im.srcId, crop: im.crop, nf: im.nf, final: im.final, fv: im.fv });
       }
       S.loadState(meta.state); S.commit();
       LS.toast('Backup restored — ' + S.images.size + ' images.' + (LS.sync && LS.sync.on ? ' Click <b>Save</b> to share them with the team.' : ''), 'good', 6000);
@@ -271,7 +285,10 @@
     LS.$$('#stVp button').forEach(b => b.addEventListener('click', () => { LS.ui.vp = b.dataset.vp; savePrefs(); LS.render(); }));
     LS.$$('#stMode button').forEach(b => b.addEventListener('click', () => { LS.ui.mode = b.dataset.mode; savePrefs(); LS.render(); }));
     $('#stGuides').addEventListener('click', () => { LS.ui.guides = !LS.ui.guides; savePrefs(); syncChrome(); });
-    $('#stMedia').addEventListener('click', () => drawerOpen ? closeDrawer() : openDrawer());
+    $('#stMedia').addEventListener('click', e => {
+      if (e.target.closest('#stPend')) { drFilter = 'pend'; openDrawer(); return; }
+      drawerOpen ? closeDrawer() : openDrawer();
+    });
     $('#stExport').addEventListener('click', openExport);
     bindDrawer();
     LS.initDevice(device); LS.initFileInput();
